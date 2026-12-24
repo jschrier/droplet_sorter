@@ -1,5 +1,7 @@
 # Cathedral droplet analysis implementation plan
 
+> This document preserves the original design. See the [current status and roadmap](ROADMAP.md) for implemented features, validation results and remaining work.
+
 ## What to build first
 
 Link a **pre-sort measurement** to a **later observed route** for the same droplet. Start with the top lane of the supplied movie. Build a local reviewer that can make a complete record from a few clicks, then replace those clicks with automatic proposals. Use the same measurement, evidence and export code in both modes. The first feasibility test is whether an observer and an algorithm can recover identity through the acceleration at the neck. A correct pH assigned to the wrong route is the most dangerous error.

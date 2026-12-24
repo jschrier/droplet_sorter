@@ -1,6 +1,8 @@
 # Cathedral droplet reviewer
 
-A local, single-user tool for measuring grayscale fluorescence in sequential exposures and manually recording a droplet's route. The browser stays on this computer. The original movie and workbook are read-only.
+A local, single-user tool for tracking fluorescent droplets, measuring grayscale fluorescence across sequential exposures and reviewing sorting outcomes. The original movie and workbook are read-only.
+
+**Phase 3 is ready for supervised trials.** See the [current status and roadmap](ROADMAP.md) for sample results, limits on automation and the next three phases.
 
 ## Choose a TIFF in the reviewer
 
