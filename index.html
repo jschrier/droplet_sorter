@@ -17,10 +17,15 @@
 <label>Diameter <input id="size" type="number" min="2" max="20" value="3"> px</label><label>Gain <input id="gain" type="range" min="0.5" max="3" step=".1" value="1"></label></div>
 <p>Click violet or blue to place the selected region. Click green to center all crops.</p>
 <div class="bar"><strong>Route inspection</strong><select id="routeZoom" aria-label="Route zoom"><option value="1">Full view</option><option value="2">2× detail</option><option value="4">4× detail</option></select><button id="home">Return to G</button><button id="pin">Use this cycle</button></div>
-<div id="view"><canvas id="overview" width="1280" height="800"></canvas><div id="scope"><strong id="frame"></strong><span id="hint"></span></div></div>
+<div id="trackTools" hidden>
+<div class="bar"><strong id="prediction"></strong>
+<button id="beforePoint">‹ Spot</button><button id="afterPoint">Spot ›</button>
+<button id="fork">Fork</button><label><input type="checkbox" checked id="overlay"> Path</label></div>
+</div>
+<div id="view"><canvas id="overview" width="1280" height="800"></canvas><div id="scope"><strong id="frame"></strong><canvas id="detail" width="432" height="288" aria-label="Current route close-up"></canvas><strong id="position"></strong><span id="hint"></span></div></div>
 <div class="bar"><button id="prev3">«</button><button id="prev">‹</button><input id="scrub" type="range" min="1"><button id="next">›</button><button id="next3">»</button><input id="jump" type="number" min="1"></div>
 <div id="strip"></div>
-<p>Click the overview to recenter. Zoom in for route detail. Shift-click to mark route evidence. ← → step one page, Shift + ← → step a cycle.</p>
+<p>Click the overview to center the measurement crops. Zoom in for route detail. Shift-click to mark route evidence. ← → step one cycle. Shift + ← → step one page.</p>
 </section>
 <article>
 <strong>Raw photometry</strong>

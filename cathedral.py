@@ -106,14 +106,23 @@ class Project:
         known = {e["id"] for e in self.events()}
         for event in events:
             if event["id"] not in known:
-                self.save(event, "Imported workbook proposal")
+                self.save(
+                    event,
+                    "Automated track"
+                    if "track" in event
+                    else "Imported workbook proposal",
+                )
 
     def export(self):
         events = self.events()
         rows = []
         for event in events:
             result = self.check(event)
-            row = {k: v for k, v in event.items() if k not in ("rois", "evidence")}
+            row = {
+                k: v
+                for k, v in event.items()
+                if k not in ("rois", "evidence", "track", "anchors", "issues")
+            }
             row.update(
                 source=self.movie.path.name,
                 violet_page=event["page"] - 1,
@@ -209,10 +218,18 @@ def serve(project, port, launch):
                     (ROOT / ("index.html" if path == "/" else path[1:])).read_bytes(),
                     mime,
                 )
+            comparison = (project.folder / "tracking_validation.csv").exists()
+            if path == "/validation" and comparison:
+                from tracking_validation import comparison_page
+
+                return self.reply(
+                    comparison_page(project.folder), "text/html; charset=utf-8"
+                )
             if path == "/state":
                 return self.reply(
                     {
                         "info": project.info,
+                        "comparison": comparison,
                         "events": project.events(),
                         "calibration": project.calibration,
                     }
@@ -263,9 +280,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "command",
-        choices=["inspect", "review", "validate", "export"],
+        choices=[
+            "analyze",
+            "validate-tracks",
+            "inspect",
+            "review",
+            "validate",
+            "export",
+        ],
         nargs="?",
         default="review",
+    )
+    parser.add_argument(
+        "--tracks",
+        action="store_true",
+        help="Review automated proposals instead of workbook events",
     )
     parser.add_argument("--movie", type=Path, default=SAMPLE)
     parser.add_argument("--project", type=Path)
@@ -279,7 +308,10 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
-    folder = args.project or ROOT / "projects" / args.movie.stem
+    tracking = args.tracks or args.command in ("analyze", "validate-tracks")
+    folder = args.project or ROOT / "projects" / (
+        args.movie.stem + ("-tracks" if tracking else "")
+    )
     calibration = None
     if args.calibration:
         if not all(map(math.isfinite, args.calibration)):
@@ -294,10 +326,37 @@ def main():
         folder,
         flush=True,
     )
+    if not tracking and args.command == "review" and (folder / "tracks.json").exists():
+        parser.error("Use --tracks to review this tracking project")
+    if tracking and args.command != "export":
+        if any(e["id"].startswith("row-") for e in project.events()):
+            parser.error("Choose a separate project for automated tracks")
+        if args.command == "analyze" or not (folder / "tracks.json").exists():
+            from tracking import analyze
+
+            proposals = analyze(project.movie, project.info, folder)
+            print(len(proposals), "candidate tracks")
+        if args.command == "validate-tracks":
+            from tracking_validation import validate_tracks
+
+            print(
+                json.dumps(
+                    validate_tracks(
+                        project.movie, project.info, args.workbook or BOOK, folder
+                    ),
+                    indent=2,
+                )
+            )
+        if args.command in ("review", "analyze"):
+            frozen = json.loads((folder / "tracks.json").read_text())
+            if frozen["source"] != project.info["sha256"]:
+                parser.error("Predictions belong to a different movie")
+            project.seed(frozen["events"])
     if args.command == "export":
         print(project.export())
     if args.command == "validate" or (
         args.command == "review"
+        and not tracking
         and not args.blank
         and (args.workbook or args.movie.resolve() == SAMPLE)
     ):

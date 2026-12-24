@@ -68,27 +68,89 @@ async function crops() {
   }));
 }
 function cycle(n) {return info.pairs.find(b=>n<=b && n>b-3)}
+function trackOverlay(ctx,zoom) {
+  const path=eventData.track;
+  if(!path || !$('overlay').checked)return;
+  ctx.save();
+  for(let i=0;i<path.length;i++){
+    const [p,x,y,width]=path[i];
+    const [prev,px,py]=path[i-1]||path[i];
+    ctx.beginPath();
+    ctx.moveTo(px,py);ctx.lineTo(x,y);
+    ctx.lineWidth=2.5/zoom;
+    ctx.shadowColor='#002233';ctx.shadowBlur=2;
+    ctx.setLineDash(p-prev>3?[6/zoom,5/zoom]:[]);
+    ctx.strokeStyle=p-prev>3?'#ff9e53':'#40cef8';
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(x,y,p===page?Math.max(10,width/2+3):3/zoom,0,Math.PI*2);
+    if(p===page){ctx.strokeStyle='#fff';ctx.stroke()}
+    else {ctx.fillStyle='#95eaff';ctx.fill()}
+  }
+  ctx.restore();
+}
+function seekSpot(direction){
+  const path=eventData.track;
+  const point=direction>0?path.find(s=>s[0]>page):path.findLast(s=>s[0]<page);
+  if(point)route(point[0]);
+}
+// Route navigation is independent of the pinned photometry center.
+function routePosition(n) {
+  const track=eventData.track;
+  if(!track?.length)return {xy:focusXY,label:'Manual center'};
+  const i=track.findIndex(s=>s[0]>=n);
+  if(i>=0 && track[i][0]===n)return {xy:track[i].slice(1,3),label:'Detected'};
+  if(i<=0){
+    const edge=i===0?track[0]:track.at(-1);
+    return {xy:edge.slice(1,3),label:'Outside track · held at '+edge[0],estimated:true};
+  }
+  const [p,x,y]=track[i-1], [q,u,v]=track[i];
+  const t=(n-p)/(q-p);
+  return {xy:[x+t*(u-x),y+t*(v-y)],label:q-p>3?'Estimated · gap':'Estimated',estimated:true};
+}
+function closeup(ctx,img,position,zoom) {
+  const [x,y]=position.xy;
+  const w=eventData.track?72:+$('zoom').value;
+  const color=position.estimated?'#ffc372':'#60ffd1';
+  const detail=$('detail');
+  draw(detail,img,x-w/2,y-w/3,w);
+  detail.style.borderColor=color;
+  $('position').textContent=position.label;
+  $('position').style.color=color;
+  $('hint').textContent=Math.round(x)+', '+Math.round(y)+' px · '+w+' × '+w*2/3;
+  ctx.save();
+  ctx.strokeStyle=color;
+  ctx.lineWidth=3/zoom;
+  if(position.estimated)ctx.setLineDash([6/zoom,4/zoom]);
+  ctx.strokeRect(x-w/2,y-w/3,w,w*2/3);
+  ctx.restore();
+}
 async function route(n) {
   const version=++routeVersion;
   page=Math.max(1,Math.min(info.pages,Math.round(n)||1));
   $('jump').value=$('scrub').value=page;
   const b=cycle(page), anchor=page;
   $('pin').disabled=!b || b===eventData.page;
-  $('frame').textContent=(b?names[page-b+2]:'Unpaired')+' · '+page;
-  $('hint').textContent='Measurement stays on pages '+(eventData.page-2)+'–'+eventData.page+'.';
   const img=await frame(page);
   if(version!==routeVersion)return;
+  $('frame').textContent=(b?names[page-b+2]:'Unpaired')+' · '+page;
   const zoom=+$('routeZoom').value;
   const width=info.width/zoom,height=info.height/zoom;
-  const left=Math.max(0,Math.min(info.width-width,focusXY[0]-width/2));
-  const top=Math.max(0,Math.min(info.height-height,focusXY[1]-height/2));
+  const position=routePosition(page);
+  const center=position.xy;
+  const left=Math.max(0,Math.min(info.width-width,center[0]-width/2));
+  const top=Math.max(0,Math.min(info.height-height,center[1]-height/2));
   const ctx=draw($('overview'),img,left,top,width);
-  const [x,y]=focusXY, w=+$('zoom').value;
-  ctx.strokeStyle='#60ffd1';ctx.lineWidth=3/zoom;
-  ctx.strokeRect(x-w/2,y-w/3,w,w*2/3);
   if(eventData.evidence?.[0]===anchor) {
     ctx.strokeStyle='#ffbd49';ctx.beginPath();
     ctx.arc(...eventData.evidence.slice(1),14,0,2*Math.PI);ctx.stroke();
+  }
+  trackOverlay(ctx,zoom);
+  closeup(ctx,img,position,zoom);
+  if(eventData.track){
+    $('beforePoint').disabled=page<=eventData.track[0][0];
+    $('afterPoint').disabled=page>=eventData.track.at(-1)[0];
   }
   $('overview').dataset.ready=page;
   await Promise.all([-6,-3,0,3,6].map(async (d,i)=>{
@@ -98,6 +160,7 @@ async function route(n) {
     button.className=d===0?'active':'';
     const pic=await frame(p);
     if(version!==routeVersion)return;
+    const [x,y]=routePosition(p).xy;
     draw(button.firstChild,pic,Math.max(0,x-150),y-80,480);
     button.lastChild.textContent=p;
     button.onclick=()=>route(p);
@@ -121,6 +184,12 @@ function refresh() {
   fields.forEach(k=>$(k).value=eventData[k]);
   $('title').textContent=(eventData.id?.startsWith('row-')?'Workbook '+eventData.id:'Manual event')+' · '+eventData.status;
   $('warning').textContent=eventData.warning?'Original workbook comparison: '+eventData.warning:'';
+  $('trackTools').hidden=!eventData.track;
+  if(eventData.track){
+    $('title').textContent=eventData.lane+' · '+eventData.id+' · '+eventData.status;
+    $('warning').textContent=eventData.warning||'';
+    $('prediction').textContent='Detected path · '+eventData.route;
+  }
   $('undo').disabled=!undo.length;
   $('evidence').textContent=eventData.evidence?'Marker · '+eventData.evidence[0]:'No route marker';
   $('evidence').disabled=$('clear').disabled=!eventData.evidence;
@@ -141,7 +210,7 @@ function queue() {
     const button=document.createElement('button');
     button.textContent=(e.warning?'⚠ ':'')+'Page '+e.page;
     const label=document.createElement('small');
-    label.textContent=(e.id.startsWith('row-')?e.id:e.lane)+' · '+e.status;
+    label.textContent=e.track?e.lane+' · '+e.travel+' · '+e.status:(e.id.startsWith('row-')?e.id:e.lane)+' · '+e.status;
     button.append(label);
     if(e.id===eventData.id)button.className='active';
     button.onclick=()=>load(e);
@@ -152,7 +221,7 @@ function queue() {
 }
 function filtered() {
   const f=$('filter').value;
-  return events.filter(e=>f==='All events'||e.status===f||(f==='Discrepancies'&&e.warning));
+  return events.filter(e=>f==='All events'||e.status===f||e.lane===f||(e.track&&f==='Travel '+e.travel)||(f==='Discrepancies'&&e.warning));
 }
 function load(e) {
   if(busy || (dirty && !confirm('Discard unsaved changes?')))return;
@@ -199,6 +268,12 @@ function repin(b) {
 async function start() {
   const state=await api('state');
   info=state.info;events=state.events;
+  if(state.comparison){
+    const link=document.createElement('a');
+    link.href='/validation';link.target='_blank';link.rel='noopener';
+    link.textContent='Compare workbook ↗';link.style.color='#9ce1d7';
+    $('file').after(link);
+  }
   $('file').textContent=info.file+' · '+info.pages+' pages · '+(state.calibration?'pH = '+state.calibration.slope+' × ratio + '+state.calibration.intercept:'pH off');
   $('overview').width=info.width;$('overview').height=info.height;
   $('scrub').max=$('jump').max=info.pages;
@@ -227,6 +302,15 @@ async function start() {
   $('evidence').onclick=()=>route(eventData.evidence[0]);
   $('clear').onclick=()=>change(e=>e.evidence=null);
   for(const k of ['note','cells']) $(k).oninput=()=>{dirty=true};
+  if(events.some(e=>e.track)){
+    $('filter').options[2].textContent='Flagged';
+    $('filter').options[2].value='Discrepancies';
+    for(const key of ['Top','Bottom','Travel Y','Travel N','Travel U'])$('filter').add(new Option(key,key));
+  }
+  $('beforePoint').onclick=()=>seekSpot(-1);
+  $('afterPoint').onclick=()=>seekSpot(1);
+  $('fork').onclick=()=>route(eventData.track.reduce((a,b)=>Math.abs(a[1]-565)<Math.abs(b[1]-565)?a:b)[0]);
+  $('overlay').onchange=()=>route(page);
   $('new').onclick=blank;
   $('filter').onchange=queue;
   $('undo').onclick=()=>{if(undo.length){eventData=undo.pop();dirty=true;refresh()}};
@@ -247,13 +331,15 @@ async function start() {
   $('export').onclick=async()=>{try{message('Saved records exported to '+(await api('export',{})).path)}catch(e){message(e.message,true)}};
   window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
   window.onkeydown=e=>{
-    if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
+    const routeControl=e.target===$('scrub')||e.target===$('overlay');
+    if(!routeControl && ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-      e.preventDefault();route(page+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?3:1));
+      e.preventDefault();route(page+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?1:3));
     }
-    if(e.key==='Enter'&&!e.repeat&&(e.target.tagName!=='BUTTON'||e.shiftKey)){e.preventDefault();save('Reviewed')}
+    if(!routeControl&&e.key==='Enter'&&!e.repeat&&(e.target.tagName!=='BUTTON'||e.shiftKey)){e.preventDefault();save('Reviewed')}
   };
-  const first=events.find(e=>e.status==='Pending')||events[0];
+  const requested=new URLSearchParams(location.search).get('track');
+  const first=events.find(e=>e.id===requested)||events.find(e=>e.status==='Pending'&&e.lane==='Top')||events.find(e=>e.status==='Pending')||events[0];
   if(first)load(first);else blank();
 }
 window.onunhandledrejection=e=>message(e.reason.message,true);

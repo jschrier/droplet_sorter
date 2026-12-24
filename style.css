@@ -25,7 +25,9 @@ figcaption{padding:7px 11px;font-size:12px}
 canvas{display:block;width:100%;cursor:crosshair;background:#0d191e}
 #view{display:flex;background:#101f26;color:white;border-radius:9px;overflow:hidden;align-items:center}
 #overview{width:72%;max-height:36vh;object-fit:fill}
-#scope{padding:14px;width:28%;display:grid;gap:12px;font-size:13px}
+#scope{padding:10px;width:28%;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;font-size:13px}
+#detail{border:1px solid #60ffd1;border-radius:4px;cursor:default;margin:3px 0}
+#position{font-size:12px}
 #hint{color:#aec6cd;font-size:12px}
 #strip{grid-template-columns:repeat(5,1fr)}
 #strip button{padding:2px;overflow:hidden;font-size:11px}

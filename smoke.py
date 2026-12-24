@@ -52,6 +52,17 @@ with disposable() as url, sync_playwright() as pw:
     )
     p.select_option("#routeZoom", "2")
     print(p.locator("#metrics").inner_text())
+    p.focus("#scrub")
+    for key, page in [
+        ("ArrowRight", 16),
+        ("Shift+ArrowLeft", 15),
+        ("Shift+ArrowRight", 16),
+        ("ArrowLeft", 13),
+    ]:
+        p.keyboard.press(key)
+        p.wait_for_selector(f'#overview[data-ready="{page}"]')
+        assert p.locator("#crop2").get_attribute("data-ready") == "15"
+        assert p.locator("#detail").is_visible()
     p.click("#next3")
     p.wait_for_selector('#overview[data-ready="16"]')
     p.locator("#overview").click(position={"x": 180, "y": 100}, modifiers=["Shift"])
