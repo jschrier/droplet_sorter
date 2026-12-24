@@ -1,0 +1,34 @@
+{
+  "events": 32,
+  "regions": 128,
+  "slope": 0.744,
+  "intercept": 6.89,
+  "unique": 127,
+  "fixed": 109,
+  "reproduced": 125,
+  "discrepancies": [
+    [
+      43,
+      "blue_bg"
+    ],
+    [
+      51,
+      "violet"
+    ],
+    [
+      53,
+      "blue"
+    ]
+  ],
+  "max_formula_error": 0.0,
+  "ratio": {
+    "n": 32,
+    "mae": 0.010164324820280445,
+    "maximum": 0.19650067259947152
+  },
+  "pH": {
+    "n": 32,
+    "mae": 0.007562257666288652,
+    "maximum": 0.1461965004140069
+  }
+}

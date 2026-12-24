@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Cathedral · Droplet review</title>
+<link rel="stylesheet" href="/style.css">
+<header><b><span>◈</span> Cathedral</b><strong>Droplet review</strong><small id="file"></small><button id="export">Export saved records ↗</button></header>
+<main>
+<aside><div class="bar"><strong>Queue</strong><button id="new">＋ New</button></div>
+<small id="progress"></small>
+<select id="filter"><option>All events</option><option>Pending</option><option>Discrepancies</option><option>Skipped</option><option>Reviewed</option><option>Rejected</option></select>
+<div id="queue"></div></aside>
+<section>
+<div class="bar"><h2 id="title">Loading…</h2><button id="undo">Undo</button><button id="reset">Original</button></div>
+<div id="warning"></div>
+<div class="bar"><strong>Measurement</strong><button id="earlier">− Cycle</button><button id="later">+ Cycle</button><select id="zoom"><option>56</option><option selected>84</option><option>128</option><option>200</option></select><small>px wide</small></div>
+<div id="crops"></div>
+<div class="bar tools"><button id="fluid">● Fluid</button><button id="bg">○ Background</button>
+<label>Diameter <input id="size" type="number" min="2" max="20" value="3"> px</label><label>Gain <input id="gain" type="range" min="0.5" max="3" step=".1" value="1"></label></div>
+<p>Click violet or blue to place the selected region. Click green to center all crops.</p>
+<div class="bar"><strong>Route inspection</strong><select id="routeZoom" aria-label="Route zoom"><option value="1">Full view</option><option value="2">2× detail</option><option value="4">4× detail</option></select><button id="home">Return to G</button><button id="pin">Use this cycle</button></div>
+<div id="view"><canvas id="overview" width="1280" height="800"></canvas><div id="scope"><strong id="frame"></strong><span id="hint"></span></div></div>
+<div class="bar"><button id="prev3">«</button><button id="prev">‹</button><input id="scrub" type="range" min="1"><button id="next">›</button><button id="next3">»</button><input id="jump" type="number" min="1"></div>
+<div id="strip"></div>
+<p>Click the overview to recenter. Zoom in for route detail. Shift-click to mark route evidence. ← → step one page, Shift + ← → step a cycle.</p>
+</section>
+<article>
+<strong>Raw photometry</strong>
+<table><thead><tr><th>Region</th><th>Mean</th><th>SD</th><th>n</th></tr></thead><tbody id="values"></tbody></table>
+<div id="metrics"></div><p id="flags"></p>
+<hr>
+<strong>Classification</strong>
+<div class="fields">
+<label>Lane<select id="lane"><option>Top</option><option>Bottom</option></select></label>
+<label>Cells<input id="cells" maxlength="3" placeholder="?"></label>
+<label>Rail entry<select id="entry"></select></label>
+<label>Travel<select id="travel"></select></label>
+</div>
+<button id="evidence">No route marker</button><button id="clear">Clear</button>
+<label>Review notes<textarea id="note" rows="2" placeholder="Explain corrections or uncertainty"></textarea></label>
+<div class="bar"><button id="draft">Save draft</button><button id="skip">Skip</button><button id="reject">Reject</button></div>
+<button id="save">Complete &amp; next ↵</button>
+<p id="msg" role="status"></p>
+</article>
+</main>
+<script src="/review.js"></script>
+</html>

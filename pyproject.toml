@@ -1,0 +1,8 @@
+[project]
+name = "cathedral-review"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "tifffile>=2024.8", "pillow>=10", "openpyxl>=3.1"]
+
+[dependency-groups]
+dev = ["playwright>=1.49", "pytest>=8", "ruff>=0.11"]
