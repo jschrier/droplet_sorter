@@ -2,6 +2,78 @@
 
 A local, single-user tool for measuring grayscale fluorescence in sequential exposures and manually recording a droplet's route. The browser stays on this computer. The original movie and workbook are read-only.
 
+## Choose a TIFF in the reviewer
+
+Use **Open TIFF…** in the header. Save any draft first. Choose a TIFF from the current folder or use **Browse this computer…** and click **Browse…** for the native file picker. The dialog runs on the computer hosting the reviewer. macOS uses its system picker and other desktop systems require Tk. The application reads the file in place.
+
+Choose **Automated analysis** for a stack matching the sample chip layout or **Manual review** for a compatible grayscale triplet stack. Opening a new movie starts its own project under `projects/opened/`, keyed by resolved path and review mode. Calibration and workbook labels do not carry across movies. Reopen the same file in the same mode to resume. Other tabs remain on their own movie. After a server restart, use the main reviewer URL and select the file again. The initial file reopens its original project when selected in its starting mode.
+
+The green panel shows the violet regions as dashed circles and the blue regions as solid circles, at the exact image coordinates used for measurement. These are spatial references across sequential exposures. They do not compensate for particle motion or add green values to photometry.
+
+## Phase 3 · Run the complete analysis
+
+Run from this directory with uv. The first command processes the sample, exports the results, and then compares the frozen predictions against the workbook. Omit `--workbook` to analyze images alone.
+
+```sh
+uv run cathedral.py batch --workbook "reference_materials/250811_10 pH difference analysis copy.xlsx"
+uv run cathedral.py review --batch --port 8767
+```
+
+Open the [batch report](http://127.0.0.1:8767/report) or the [reviewer](http://127.0.0.1:8767/). The report links chart points and workbook matches to their trajectories. The default review filter prioritizes flagged top-lane candidates. **Needs review** includes the bottom lane. **Automatic** shows original proposals that passed the checks. Inspect the spot checks even when a record passes. Saving an edit keeps the original grades and prediction history. Use **Export saved records** or `uv run cathedral.py export --batch` to update events.csv and manifest.json after review.
+
+### Inputs and reruns
+
+Use `--movie PATH` for a different aligned 1280 × 800 movie and `--project FOLDER` for a separate output directory. Pass these same options to review and export. The geometry and wavelength assumptions in the tracking section still apply. A fresh project processes the full TIFF. A repeat run reuses predictions.json after checking source hash and profile, remeasures the masks, and retains edits. Use a new project for a fresh detector run or new calibration. The report describes frozen proposals, even after review.
+
+For multiple movies, make a JSON file containing an ordered list such as `["one.tif", "two.tif"]`. Run `uv run cathedral.py batch --manifest movies.json`. Relative paths resolve from that manifest. The output includes runs.json and one numbered directory per movie. Use that directory as the project when reviewing the corresponding movie. Identities never span files. Use a single-movie run for workbook comparison or control-based calibration.
+
+### What counts as automatic
+
+The pipeline tracks green fluorescence and estimates the number of resolved peaks within five pixels of the marker. Treat this as a proxy for cell count. Empty droplets, overlapping cells and multiple markers in a single droplet require separate verification. Multiple track candidates can still represent one droplet.
+
+For each pre-sort exposure pair, match markers to distinct violet disk peaks. Use local normalized cross-correlation to refine displacement on blue, reject collisions, and favor pairs near the incubator exit with good alignment. Place 3 × 3 fluid samples away from the projected marker and choose a low-variance background patch near the median local background. The top lane uses different strips along the two edges of the reservoir. These steps never consult pH, sorting labels or the workbook.
+
+Route and measurement grades each range from 0 (unresolved) to 1 (available with warnings) to 2 (no blocking warning). Only 2/2 on both qualifies for **Automatic**. These are heuristic grades. They do not estimate the probability of a correct result. Missing exits, competing links, gaps, unclear cell counts, weak signals, uncertain alignment, saturation and uncertain marker clearance can all trigger review. Background zeros remain visible in the raw flags because dark exposures commonly contain them. All human review statuses begin as Pending, including the automatic subset.
+
+### Calibration
+
+The default output is B/V. Only supply `--calibration SLOPE INTERCEPT` for confirmed run coefficients. Alternatively use `--controls controls.json` with a lab-confirmed fixed slope and at least two verified empty controls. Provide the TIFF hash from inspection.json, distinct control IDs and background-corrected ratios. The following illustrates the format with example numbers.
+
+```json
+{
+  "source_sha256": "replace-with-verified-hash",
+  "confirmed": true,
+  "slope": 0.74,
+  "reference_pH": 7.4,
+  "controls": [{"id": "control-A", "ratio": 0.62}, {"id": "control-B", "ratio": 0.65}]
+}
+```
+
+The intercept equals reference pH minus slope times the mean control ratio. batch.json records the controls, spread and coefficients. No control provenance is inferred from missing green markers or the example workbook.
+
+### Outputs
+
+The default directory for this sample is `projects/250811_10_1-batch/`.
+
+| File | Contents |
+|---|---|
+| report.html | Standalone overview with outcome plot and validation when supplied |
+| automated.csv | Every original prediction, raw statistics, masks, grades, evidence pages and warnings |
+| automatic.csv, review_queue.csv | Disjoint subsets of the original predictions |
+| audit.csv | Reproducible random 10% of the automatic subset per outcome, rounded up |
+| groups.csv, summary.json | Counts, means and sample SD by lane, occupancy, travel and quality |
+| predictions.json, tracks.json | Frozen batch events and original tracking output including unpaired fragments |
+| tracking_validation.csv, batch_validation.json | Reference comparisons, coverage, agreement, bias and absolute errors |
+| events.csv, manifest.json, review.sqlite | Current records, revision history and resumable review database |
+
+### Development results for the supplied movie
+
+The run produced 209 candidate tracks, 205 ratios, 64 pairs of ratios and definite travel outcomes, and 33 records that passed both quality checks. The other 176 include all 115 bottom tracks because bottom sorting gates have no reference labels. The 47 separate downstream fragments may overlap existing records.
+
+The workbook comparison matched 30 of 32 top references. All 30 had ratios, with mean absolute B/V difference 0.0621 and signed mean difference −0.0206. In 21 cases the automatic exposure matched the operator's page. Nine used a different cycle on the same proposed track. Of the 20 with definite outcomes, all 20 agreed on travel and 10 passed both quality checks. On the workbook scale alone, mean absolute pH difference was 0.0462 over 30 measurements and 0.0359 over the 20 complete pairs. The largest difference was 0.1705. The workbook coefficients remain confined to comparison output unless explicitly configured for a run.
+
+This movie informed both the tracking and the choice of background regions. The reference rows are a selected subset. Use additional independently annotated movies and repeat measurements to set acceptable error limits before unattended scientific use.
+
 ## Automated tracking for the sample
 
 Run the following commands from the repository root. The first command reads the TIFF without opening a workbook. The comparison uses its saved output. The reviewer uses port 8766 so it can run alongside manual review.

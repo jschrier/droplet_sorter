@@ -172,7 +172,11 @@ class Project:
         return str(self.folder.resolve() / "events.csv")
 
 
-def serve(project, port, launch):
+def serve(initial, port, launch):
+    from movie_picker import Library
+
+    library = Library(initial, ROOT / "projects" / "opened")
+    opening = threading.Lock()
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -200,6 +204,13 @@ def serve(project, port, launch):
             self.end_headers()
             self.wfile.write(data)
 
+        def target(self):
+            path = urlparse(self.path).path
+            if path.startswith("/movies/"):
+                key, _, tail = path[len("/movies/") :].partition("/")
+                return library.projects.get(key), "/" + tail
+            return initial, path
+
         def do_GET(self):
             with lock:
                 self.get_locked()
@@ -207,7 +218,15 @@ def serve(project, port, launch):
         def get_locked(self):
             if self.headers.get("Host") != host:
                 return self.send_error(403)
-            path = urlparse(self.path).path
+            project, path = self.target()
+            if project is None:
+                return self.reply(
+                    b'Project no longer open. <a href="/">Return to the reviewer</a> to select the TIFF again.',
+                    "text/html",
+                    404,
+                )
+            if path == "/movies":
+                return self.reply(library.choices(project))
             if path in ("/", "/review.js", "/style.css"):
                 mime = {
                     "/": "text/html; charset=utf-8",
@@ -219,6 +238,16 @@ def serve(project, port, launch):
                     mime,
                 )
             comparison = (project.folder / "tracking_validation.csv").exists()
+            batch_report = (project.folder / "summary.json").exists() and (
+                project.folder / "batch.json"
+            ).exists()
+            if path == "/report" and batch_report:
+                from batch_report import render
+
+                return self.reply(
+                    render(project.folder, live=True).encode(),
+                    "text/html; charset=utf-8",
+                )
             if path == "/validation" and comparison:
                 from tracking_validation import comparison_page
 
@@ -229,7 +258,9 @@ def serve(project, port, launch):
                 return self.reply(
                     {
                         "info": project.info,
+                        "mode": "batch" if batch_report else "manual",
                         "comparison": comparison,
+                        "batch": batch_report,
                         "events": project.events(),
                         "calibration": project.calibration,
                     }
@@ -251,17 +282,41 @@ def serve(project, port, launch):
                 if not 0 < length <= 65536:
                     return self.send_error(413)
                 body = json.loads(self.rfile.read(length))
+                project, path = self.target()
+                if project is None:
+                    return self.send_error(404)
+                if path == "/open":
+                    if not opening.acquire(blocking=False):
+                        return self.reply(
+                            {"error": "Another TIFF is opening. Try again shortly."},
+                            code=409,
+                        )
+                    try:
+                        url = library.open(body["choice"], body["mode"])
+                    except (
+                        OSError,
+                        ValueError,
+                        RuntimeError,
+                        sqlite3.Error,
+                        IndexError,
+                    ) as exc:
+                        return self.reply(
+                            {"error": str(exc) or "Could not read TIFF"}, code=400
+                        )
+                    finally:
+                        opening.release()
+                    return self.reply({"url": url})
                 with lock:
-                    self.post_locked(body)
+                    self.post_locked(project, path, body)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 self.reply({"error": str(exc)}, code=400)
 
-        def post_locked(self, body):
-            if self.path == "/measure":
+        def post_locked(self, project, path, body):
+            if path == "/measure":
                 return self.reply(project.check(body))
-            if self.path == "/save":
+            if path == "/save":
                 return self.reply(project.save(body["event"], body["reason"]))
-            if self.path == "/export":
+            if path == "/export":
                 return self.reply({"path": project.export()})
             self.send_error(404)
 
@@ -281,6 +336,7 @@ def main():
     parser.add_argument(
         "command",
         choices=[
+            "batch",
             "analyze",
             "validate-tracks",
             "inspect",
@@ -296,6 +352,17 @@ def main():
         action="store_true",
         help="Review automated proposals instead of workbook events",
     )
+    parser.add_argument(
+        "--batch",
+        action="store_true",
+        help="Open a completed batch with review or export",
+    )
+    parser.add_argument(
+        "--manifest", type=Path, help="Ordered JSON list of TIFF paths for batch"
+    )
+    parser.add_argument(
+        "--controls", type=Path, help="Confirmed control ratios for one batch"
+    )
     parser.add_argument("--movie", type=Path, default=SAMPLE)
     parser.add_argument("--project", type=Path)
     parser.add_argument("--workbook", type=Path)
@@ -309,14 +376,69 @@ def main():
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     tracking = args.tracks or args.command in ("analyze", "validate-tracks")
+    batch_mode = args.command == "batch" or args.batch
+    if (
+        args.batch
+        and args.command not in ("review", "export")
+        or batch_mode
+        and args.tracks
+    ):
+        parser.error(
+            "Use batch to process movies, or review/export --batch to open results"
+        )
+    if (args.manifest or args.controls) and args.command != "batch":
+        parser.error("Use batch for manifests and controls")
     folder = args.project or ROOT / "projects" / (
-        args.movie.stem + ("-tracks" if tracking else "")
+        args.movie.stem + ("-batch" if batch_mode else "-tracks" if tracking else "")
     )
     calibration = None
     if args.calibration:
         if not all(map(math.isfinite, args.calibration)):
             parser.error("Calibration must be finite")
         calibration = dict(zip(("slope", "intercept"), args.calibration))
+    if args.command == "batch":
+        from batch import run
+
+        movies = [args.movie]
+        if args.manifest:
+            if args.controls or args.workbook:
+                parser.error(
+                    "Use separate single-movie runs for per-source controls or workbook comparisons"
+                )
+            entries = json.loads(args.manifest.read_text())
+            if (
+                not isinstance(entries, list)
+                or not entries
+                or not all(isinstance(x, str) for x in entries)
+            ):
+                parser.error("Manifest must be a nonempty JSON array of TIFF paths")
+            movies = [(args.manifest.parent / x).resolve() for x in entries]
+            if len(set(movies)) != len(movies):
+                parser.error("Repeated movie in manifest")
+            folder = args.project or ROOT / "projects" / (args.manifest.stem + "-batch")
+        summaries = []
+        for index, movie in enumerate(movies, 1):
+            target = folder / f"{index:03}-{movie.stem}" if args.manifest else folder
+            project = Project(Movie(movie), target, calibration)
+            try:
+                summary = run(project, args.workbook, args.controls)
+                summaries.append(dict(folder=target.name, **summary))
+                print(target, json.dumps(summary, indent=2), flush=True)
+            finally:
+                project.movie.page.cache_clear()
+                project.movie.file.close()
+                project.db.close()
+        if args.manifest:
+            (folder / "runs.json").write_text(json.dumps(summaries, indent=2))
+        return
+    if batch_mode:
+        if not (folder / "batch.json").exists():
+            parser.error("Run batch first")
+        if calibration:
+            parser.error("The batch stores its own calibration")
+        calibration = json.loads((folder / "batch.json").read_text())["calibration"]
+    elif (folder / "batch.json").exists():
+        parser.error("Use --batch to open this project")
     project = Project(Movie(args.movie), folder, calibration)
     print(
         project.info["pages"],
@@ -326,6 +448,12 @@ def main():
         folder,
         flush=True,
     )
+    if batch_mode:
+        if args.command == "export":
+            print(project.export())
+        else:
+            serve(project, args.port, not args.no_browser)
+        return
     if not tracking and args.command == "review" and (folder / "tracks.json").exists():
         parser.error("Use --tracks to review this tracking project")
     if tracking and args.command != "export":

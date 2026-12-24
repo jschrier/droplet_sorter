@@ -13,7 +13,7 @@ function message(s, error=false) {
   $('msg').className=error?'error':'';
 }
 async function api(path,data) {
-  const response=await fetch('/'+path,data===undefined?{}:{
+  const response=await fetch('./'+path,data===undefined?{}:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
   });
   const value=await response.json();
@@ -23,7 +23,7 @@ async function api(path,data) {
 function frame(n) {
   if(!cache.has(n)) {
     const img=new Image();
-    img.src='/frame/'+n+'?source='+info.sha256;
+    img.src='./frame/'+n+'?source='+info.sha256;
     cache.set(n,img.decode().then(()=>img));
     if(cache.size>36) cache.delete(cache.keys().next().value);
   }
@@ -45,13 +45,17 @@ function draw(canvas,img,x,y,span) {
   ctx.filter='none';
   return ctx;
 }
-function roiOverlay(ctx,roi,bg) {
+function roiOverlay(ctx,roi,bg,dashed=false) {
+  ctx.save();
+  if(dashed)ctx.setLineDash([1.05,0.65]);
   const [x,y,w,h]=roi;
   ctx.beginPath();
   ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,2*Math.PI);
   ctx.strokeStyle=bg?'#ffbe51':'#57ffcd';
   ctx.lineWidth=0.43;
+  ctx.shadowColor='#13232b';ctx.shadowBlur=2;
   ctx.stroke();
+  ctx.restore();
 }
 async function crops() {
   const version=++graphVersion, b=eventData.page, width=+$('zoom').value;
@@ -62,8 +66,12 @@ async function crops() {
     const img=await frame(n);
     if(version!==graphVersion)return;
     const ctx=draw(c,img,x-width/2,y-width/3,width);
-    for(const [k,roi] of Object.entries(eventData.rois))
-      if(k.startsWith(name.toLowerCase()))roiOverlay(ctx,roi,k.endsWith('_bg'));
+    // Green is a positional reference only. No green values enter photometry.
+    for(const k of keys){
+      const roi=eventData.rois[k];
+      if(roi && (i===0 || k.startsWith(name.toLowerCase())))
+        roiOverlay(ctx,roi,k.endsWith('_bg'),i===0 && k.startsWith('violet'));
+    }
     c.dataset.ready=n;
   }));
 }
@@ -189,6 +197,10 @@ function refresh() {
     $('title').textContent=eventData.lane+' · '+eventData.id+' · '+eventData.status;
     $('warning').textContent=eventData.warning||'';
     $('prediction').textContent='Detected path · '+eventData.route;
+    if(eventData.disposition){
+      $('title').textContent+=' · '+eventData.disposition;
+      $('prediction').textContent+=' · Route '+eventData.route_grade+'/2 · Signal '+eventData.measurement_grade+'/2';
+    }
   }
   $('undo').disabled=!undo.length;
   $('evidence').textContent=eventData.evidence?'Marker · '+eventData.evidence[0]:'No route marker';
@@ -221,6 +233,8 @@ function queue() {
 }
 function filtered() {
   const f=$('filter').value;
+  if(f==='Automatic')return events.filter(e=>e.disposition==='Automatic');
+  if(f==='Needs review'||f==='Top to check')return events.filter(e=>e.disposition==='Check'&&e.status==='Pending'&&(f==='Needs review'||e.lane==='Top'));
   return events.filter(e=>f==='All events'||e.status===f||e.lane===f||(e.track&&f==='Travel '+e.travel)||(f==='Discrepancies'&&e.warning));
 }
 function load(e) {
@@ -265,12 +279,167 @@ function repin(b) {
   page=b-2;
   change(e=>{e.page=b;e.rois={}});
 }
+function setupPicker(mode){
+  const dialog=$('picker'), choices=$('movieChoice'), select=$('movieMode');
+  const status=$('openStatus'), confirm=$('confirmMovie');
+  function update(){
+    confirm.textContent=choices.value==='browse'?'Browse…':'Open';
+    $('modeHint').textContent=select.value==='batch'
+      ? 'Uses the 1280 × 800 Cathedral layout. New stacks are analyzed before review.'
+      : 'Open a grayscale stack for manual measurements. Saved records reopen with their movie.';
+  }
+  choices.onchange=select.onchange=update;
+  $('openMovie').onclick=async()=>{
+    if(busy)return;
+    if(dirty){message('Save your changes before switching TIFFs.',true);return}
+    status.textContent='';
+    select.value=mode;
+    choices.replaceChildren(new Option('Browse this computer…','browse'));
+    dialog.showModal();
+    update();
+    try {
+      for(const f of await api('movies')){
+        choices.add(new Option(f.name+'  ·  '+f.folder+(f.active?' (current)':''),f.key));
+      }
+    }catch(e){status.textContent=e.message}
+  };
+  dialog.oncancel=e=>{if(busy)e.preventDefault()};
+  $('cancelMovie').onclick=()=>dialog.close();
+  confirm.onclick=async()=>{
+    if(busy)return;
+    busy=true;
+    for(const el of dialog.querySelectorAll('button,select'))el.disabled=true;
+    status.textContent=choices.value==='browse'?'Choose a file in the desktop picker. Opening a large stack can take a moment…':'Reading TIFF and preparing review…';
+    try{
+      const {url}=await api('open',{choice:choices.value,mode:select.value});
+      if(url)location.assign(url);
+      else status.textContent='';
+    }catch(e){status.textContent=e.message}
+    finally {
+      busy=false;
+      for(const el of dialog.querySelectorAll('button,select'))el.disabled=false;
+    }
+  };
+}
+function setupHelp(){
+  const tip=$('fieldTip');
+  const descriptions={
+    lane:'The sorting lane the droplet came from. Choose Top or Bottom by its position before the fork, regardless of where it exits.',
+    cells:'Count cells in this droplet using the green image. Enter 0 only for a confirmed empty droplet, or ? if uncertain. Check automated counts for overlapping spots.',
+    entry:'Did the droplet enter the sorting rail? Choose Yes even if it later left the rail. Choose No only if you saw it bypass the rail.',
+    travel:'Did the droplet continue along the rail into the selected branch? Choose No for an observed through-channel exit and Unknown if you lost the droplet.',
+    evidence:'Jump to the marked page. Shift-click the route overview to place or replace the marker at a point that supports your decision.',
+    clear:'Remove the route marker from this record. Save the record to keep the change.',
+    note:'Record uncertainty, explain a correction or give a reason for rejection. Notes are included in the saved record.',
+    draft:'Save your current work as Pending, even if the measurements are incomplete.',
+    skip:'Save this event as Skipped and move on. Use the Skipped filter to find it again.',
+    reject:'Keep this event as Rejected, for example if it is a duplicate. Enter a reason in Review notes first.',
+    save:'Save as Reviewed and advance to the next pending event in this filter. All four measurement regions are required.'
+  };
+  const hide=()=>{tip.hidden=true};
+  for(const [id,text] of Object.entries(descriptions)){
+    const control=$(id),label=control.closest('label'),target=label||control;
+    if(label){
+      const mark=document.createElement('span');
+      mark.className='helpMark';mark.textContent='?';mark.setAttribute('aria-hidden','true');
+      label.insertBefore(mark,control);
+    }
+    control.setAttribute('aria-description',text);
+    function show(){
+      tip.textContent=text;
+      tip.hidden=false;
+      const box=target.getBoundingClientRect(),pad=9;
+      const left=Math.min(box.left,innerWidth-tip.offsetWidth-pad);
+      const above=box.top-tip.offsetHeight-pad;
+      tip.style.left=Math.max(pad,left)+'px';
+      tip.style.top=(above>pad?above:box.bottom+pad)+'px';
+    }
+    target.addEventListener('mouseenter',show);
+    target.addEventListener('mouseleave',hide);
+    control.addEventListener('focus',show);
+    control.addEventListener('blur',hide);
+    target.addEventListener('pointerdown',hide);
+  }
+  window.addEventListener('scroll',hide,true);
+  window.addEventListener('resize',hide);
+  let reviewScroll=0;
+  function guide(){
+    const open=location.hash==='#quick-start';
+    const showing=!$('guide').hidden;
+    if(open!==showing){
+      hide();
+      if(open)reviewScroll=window.scrollY;
+      document.querySelector('header').hidden=open;
+      document.querySelector('main').hidden=open;
+      $('guide').hidden=!open;
+      window.scrollTo(0,open?0:reviewScroll);
+      $(open?'guideTitle':'firstTime').focus({preventScroll:true});
+    }
+  }
+  function back(){
+    history.replaceState(null,'',location.pathname+location.search);
+    guide();
+  }
+  $('backToReview').onclick=$('finishGuide').onclick=back;
+  window.addEventListener('hashchange',guide);
+  window.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){
+      hide();
+      $('exportNotice').hidden=true;
+      if(!$('guide').hidden)back();
+    }
+  });
+  guide();
+}
+
+function setupExport(){
+  const notice=$('exportNotice'),button=$('export');
+  let timer;
+  function dismiss(){notice.hidden=true;clearTimeout(timer)}
+  function countdown(){
+    clearTimeout(timer);
+    timer=setTimeout(dismiss,10000);
+  }
+  $('dismissExport').onclick=dismiss;
+  notice.onmouseenter=notice.onfocusin=()=>clearTimeout(timer);
+  notice.onmouseleave=notice.onfocusout=countdown;
+  function notify(text,error=false){
+    message(text,error);
+    notice.classList.toggle('failed',error);
+    $('exportTitle').textContent=error?'Export failed':'Records exported';
+    $('exportText').textContent=text;
+    notice.hidden=false;
+    countdown();
+  }
+  button.onclick=async()=>{
+    dismiss();
+    button.disabled=true;
+    button.textContent='Exporting…';
+    try{
+      const {path}=await api('export',{});
+      notify('Saved records exported to '+path+' (CSV). The same folder contains manifest.json.'+(dirty?' Unsaved edits were excluded.':''));
+    }catch(e){notify(e.message,true)}
+    finally{button.disabled=false;button.textContent='Export saved records ↗'}
+  };
+}
+
 async function start() {
+  setupHelp();
+  setupExport();
   const state=await api('state');
   info=state.info;events=state.events;
-  if(state.comparison){
+  setupPicker(state.mode);
+  if(state.batch){
     const link=document.createElement('a');
-    link.href='/validation';link.target='_blank';link.rel='noopener';
+    link.href='./report';link.target='_blank';link.rel='noopener';
+    link.textContent='Batch report ↗';link.style.color='#9ce1d7';
+    $('file').after(link);
+    for(const key of ['Automatic','Needs review','Top to check'])$('filter').add(new Option(key,key));
+    $('filter').value='Top to check';
+    if(!filtered().length)$('filter').value='All events';
+  } else if(state.comparison){
+    const link=document.createElement('a');
+    link.href='./validation';link.target='_blank';link.rel='noopener';
     link.textContent='Compare workbook ↗';link.style.color='#9ce1d7';
     $('file').after(link);
   }
@@ -328,9 +497,9 @@ async function start() {
   $('scrub').oninput=()=>route(+$('scrub').value);
   $('zoom').onchange=$('gain').oninput=()=>{crops();route(page)};
   for(const [id,status] of Object.entries({save:'Reviewed',skip:'Skipped',draft:'Pending',reject:'Rejected'}))$(id).onclick=()=>save(status);
-  $('export').onclick=async()=>{try{message('Saved records exported to '+(await api('export',{})).path)}catch(e){message(e.message,true)}};
   window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
   window.onkeydown=e=>{
+    if($('picker').open||!$('guide').hidden)return;
     const routeControl=e.target===$('scrub')||e.target===$('overlay');
     if(!routeControl && ['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
@@ -339,7 +508,8 @@ async function start() {
     if(!routeControl&&e.key==='Enter'&&!e.repeat&&(e.target.tagName!=='BUTTON'||e.shiftKey)){e.preventDefault();save('Reviewed')}
   };
   const requested=new URLSearchParams(location.search).get('track');
-  const first=events.find(e=>e.id===requested)||events.find(e=>e.status==='Pending'&&e.lane==='Top')||events.find(e=>e.status==='Pending')||events[0];
+  if(requested)$('filter').value='All events';
+  const first=events.find(e=>e.id===requested)||filtered().find(e=>e.status==='Pending'&&e.lane==='Top')||events.find(e=>e.status==='Pending')||events[0];
   if(first)load(first);else blank();
 }
 window.onunhandledrejection=e=>message(e.reason.message,true);

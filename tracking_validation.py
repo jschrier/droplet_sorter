@@ -141,7 +141,7 @@ a{{color:#086b64}} .check{{background:#fff3db}}.wrong{{background:#ffe1dc}}
         css = "check" if pred not in ("Y", "N") else "wrong" if actual != pred else ""
         tid = r["track_id"]
         link = (
-            f'<a href="/?{urlencode({"track": tid})}">{escape(tid)}</a>' if tid else "—"
+            f'<a href="./?{urlencode({"track": tid})}">{escape(tid)}</a>' if tid else "—"
         )
         distance = escape(r["error_px"]) + " px" if tid else "—"
         warning = escape(r["reason"])

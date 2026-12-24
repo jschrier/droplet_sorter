@@ -181,3 +181,5 @@ cython_debug/
 .cursorindexingignore
 # Generated tracker review projects
 /projects/*-tracks/
+/projects/*-batch/
+/projects/opened/

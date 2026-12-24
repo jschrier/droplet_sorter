@@ -50,6 +50,20 @@ with disposable() as url, sync_playwright() as pw:
     p.wait_for_function(
         "document.querySelector('#values').innerText.includes('12.444')"
     )
+    p.locator("label").filter(has=p.locator("#entry")).hover()
+    assert "sorting rail" in p.inner_text("#fieldTip")
+    p.keyboard.press("Escape")
+    assert p.is_hidden("#fieldTip")
+    p.focus("#travel")
+    assert "selected branch" in p.inner_text("#fieldTip")
+    p.fill("#note", "Tutorial draft")
+    p.click("#firstTime")
+    p.wait_for_selector("#guideTitle")
+    assert p.locator("#guide li").count() == 5
+    p.keyboard.press("ArrowRight")
+    p.click("#finishGuide")
+    assert p.input_value("#note") == "Tutorial draft"
+    assert p.input_value("#jump") == "13"
     p.select_option("#routeZoom", "2")
     print(p.locator("#metrics").inner_text())
     p.focus("#scrub")
@@ -92,6 +106,11 @@ with disposable() as url, sync_playwright() as pw:
     p.wait_for_function(
         "document.querySelector('#msg').innerText.includes('events.csv')"
     )
+    assert p.is_visible("#exportNotice")
+    assert p.inner_text("#exportText") == p.inner_text("#msg")
+    assert "manifest.json" in p.inner_text("#exportText")
+    p.click("#dismissExport")
+    assert p.is_hidden("#exportNotice")
     assert not errors, errors
     print("Saved, reloaded, created, edited and exported")
     browser.close()

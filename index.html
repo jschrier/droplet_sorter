@@ -2,7 +2,51 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Cathedral · Droplet review</title>
 <link rel="stylesheet" href="/style.css">
-<header><b><span>◈</span> Cathedral</b><strong>Droplet review</strong><small id="file"></small><button id="export">Export saved records ↗</button></header>
+<header><b><span>◈</span> Cathedral</b><strong>Droplet review</strong><button id="openMovie">Open TIFF…</button><small id="file"></small><a href="#quick-start" id="firstTime">First time?</a>
+<div class="exportArea">
+<button id="export" title="Write all saved records to events.csv and manifest.json in the project folder">Export saved records ↗</button>
+<div id="exportNotice" hidden>
+<button id="dismissExport" aria-label="Dismiss export notification">×</button>
+<strong id="exportTitle"></strong>
+<div id="exportText"></div>
+</div>
+</div></header>
+<div id="fieldTip" role="tooltip" hidden></div>
+<div id="guide" hidden>
+<div class="guideTop"><b>◈ Cathedral</b><button id="backToReview">← Back to review</button></div>
+<div class="guideBody">
+<small>QUICK START</small>
+<h1 tabindex="-1" id="guideTitle">Review your first droplet</h1>
+<p>Follow one droplet from the incubator to the sorting rail. You’ll measure its fluid before sorting, then record where it went. You can return to your open record at any time.</p>
+<ol>
+<li><h2>Choose a movie and a record</h2>
+<p>If the sample is already open, choose an event in the <b>Queue</b>. Otherwise, click <b>Open TIFF…</b> and choose a stack. Use <b>Automated analysis</b> for the same 1280 × 800 Cathedral layout. In <b>Manual review</b>, find a droplet with the slider and click <b>＋ New</b>.</p>
+<p>For a first batch example, filter by <b>Travel Y</b> and choose the top-lane record on page 33. Treat the suggested answers as a starting point.</p></li>
+<li><h2>Check the four measurement circles</h2>
+<p>Choose a cycle just before the droplet enters the narrow channel. Click the overview to center the three images. <b>Use this cycle</b> changes the measurement pages and clears existing circles after confirmation.</p>
+<div class="guideChannels"><b>Green · locate the cell</b><b>Violet · measure</b><b>Blue · measure</b></div>
+<p>On violet and blue, select <b>Fluid</b> and click inside the same droplet, away from the cell and rim. Then select <b>Background</b> and click nearby clear material in each image. The droplet moves between exposures, so place the circles independently.</p>
+<p>Green shows the same coordinates for comparison. Dashed circles come from violet and solid circles from blue. The <b>B / V</b> value divides the background-corrected blue signal by the corrected violet signal. Check warnings before accepting it. A blank pH is expected without calibration.</p></li>
+<li><h2>Follow the droplet through the fork</h2>
+<p>In <b>Route inspection</b>, use <kbd>←</kbd> <kbd>→</kbd> for one cycle or hold <kbd>Shift</kbd> with an arrow for one page. The measurement images stay fixed. With a detected path, use <b>Fork</b> to jump near the split and <b>Spot</b> to step between observations.</p>
+<p>The side view magnifies the box. Green marks a detection. Amber means the position is estimated or held at a track endpoint. Check nearby frames when paths cross. Shift-click the overview to mark supporting evidence.</p></li>
+<li><h2>Record what you saw</h2>
+<p>Choose the starting <b>Lane</b> and count <b>Cells</b> in the droplet. Enter <b>?</b> if unsure. Record <b>Rail entry</b> and <b>Travel</b> separately. For example, a droplet that enters the rail and then leaves it for the through channel gets <b>Yes</b> for entry and <b>No</b> for travel. If you lose sight of it, choose <b>Unknown</b>.</p>
+<p>Hover over a field or tab to it for help. Add a note about anything uncertain. <b>Save draft</b> keeps the record pending. <b>Complete &amp; next</b> saves it as reviewed and moves to the next pending record when available.</p></li>
+<li><h2>Export the saved results</h2>
+<p>Save any changes first. <b>Export saved records</b> writes <b>events.csv</b> and <b>manifest.json</b> in the project folder. The popup shows the path. Each export replaces the previous files. The CSV includes all saved statuses, so filter for <b>Reviewed</b> to see completed records.</p></li>
+</ol>
+<button id="finishGuide">Return to my review →</button>
+</div></div>
+<dialog id="picker" aria-labelledby="pickerTitle">
+<h2 id="pickerTitle">Open TIFF</h2>
+<p>Choose a stack from the current folder or browse this computer. Files stay on this computer.</p>
+<label>TIFF stack<select id="movieChoice"></select></label>
+<label>Review mode<select id="movieMode"><option value="batch">Automated analysis</option><option value="manual">Manual review</option></select></label>
+<p id="modeHint"></p>
+<p id="openStatus" role="status"></p>
+<div class="bar"><button id="cancelMovie">Cancel</button><button id="confirmMovie">Open</button></div>
+</dialog>
 <main>
 <aside><div class="bar"><strong>Queue</strong><button id="new">＋ New</button></div>
 <small id="progress"></small>
@@ -15,7 +59,7 @@
 <div id="crops"></div>
 <div class="bar tools"><button id="fluid">● Fluid</button><button id="bg">○ Background</button>
 <label>Diameter <input id="size" type="number" min="2" max="20" value="3"> px</label><label>Gain <input id="gain" type="range" min="0.5" max="3" step=".1" value="1"></label></div>
-<p>Click violet or blue to place the selected region. Click green to center all crops.</p>
+<p>On green, dashed circles show violet positions and solid circles show blue positions. Click green to recenter, or violet or blue to place a region.</p>
 <div class="bar"><strong>Route inspection</strong><select id="routeZoom" aria-label="Route zoom"><option value="1">Full view</option><option value="2">2× detail</option><option value="4">4× detail</option></select><button id="home">Return to G</button><button id="pin">Use this cycle</button></div>
 <div id="trackTools" hidden>
 <div class="bar"><strong id="prediction"></strong>
